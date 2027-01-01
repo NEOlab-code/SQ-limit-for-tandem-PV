@@ -20,15 +20,31 @@ def ff_from_normalized_voc(v_norm: float) -> float:
     return (v_norm - math.log(v_norm + 0.72)) / (v_norm + 1.0)
 
 
+def _exact_ff(v_norm: float) -> float:
+    """Maximum normalized power of the ideal one-diode curve."""
+    # At the maximum-power point x=Vmp/(n*Vt), stationarity gives
+    # x + log(1+x) = Voc/(n*Vt).
+    low, high = 0.0, v_norm
+    for _ in range(60):
+        x = 0.5 * (low + high)
+        if x + math.log1p(x) < v_norm:
+            low = x
+        else:
+            high = x
+    x = 0.5 * (low + high)
+    # Stable ratio even for low normalized open-circuit voltage.
+    return (x / v_norm) * math.expm1(x - v_norm) / math.expm1(-v_norm)
+
+
 def solve_nvt_from_voc_ff(voc_v: float, ff_fraction: float, *, tol: float = 1e-8) -> float:
     """Return n*Vt (in volts) that reproduces the target FF under an ideal one-diode model."""
     if not (0.25 < ff_fraction < 0.95):
         raise ValueError(f"Fill factor fraction out of range: {ff_fraction}")
 
-    low, high = 1.0, 200.0
+    low, high = 0.0, 200.0
     for _ in range(200):
         mid = 0.5 * (low + high)
-        value = ff_from_normalized_voc(mid)
+        value = _exact_ff(mid)
         if abs(value - ff_fraction) < tol:
             return voc_v / mid
         if value < ff_fraction:
